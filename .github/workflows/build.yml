@@ -1,0 +1,55 @@
+name: Build N60 Pro U-Boot fit
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 22 * * 0'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi build-essential flex bison libssl-dev device-tree-compiler qemu-user-static nodejs npm
+
+      - name: Clone upstream
+        run: |
+          git clone --depth=1 https://github.com/Yuzhii0718/bl-mt798x-dhcpd.git src
+          echo "UPSTREAM_SHA=$(git -C src rev-parse HEAD)" >> "$GITHUB_ENV"
+
+      - name: Build fit variant
+        working-directory: src
+        env:
+          BOARD: netcore_n60-pro
+          SOC: mt7986
+          VERSION: SP2
+          VARIANT: ubootmod
+        run: ./build.sh
+
+      - name: Checksums
+        working-directory: src/output
+        run: |
+          ls -l
+          sha256sum * > sha256sums.txt
+          cat sha256sums.txt
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: n60pro-uboot-fit-${{ env.UPSTREAM_SHA }}
+          path: src/output/*
+
+      - name: Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: fit-${{ github.run_number }}-${{ env.UPSTREAM_SHA }}
+          name: N60 Pro U-Boot fit (upstream ${{ env.UPSTREAM_SHA }})
+          body: |
+            Yuzhii bl-mt798x-dhcpd VARIANT=ubootmod (configs-fit), BOARD=netcore_n60-pro, VERSION=SP2.
+            For ImmortalWrt/OpenWrt 25.12 .itb layout. Flashing bootloader can brick the device; back up factory/env first.
+          files: src/output/*
